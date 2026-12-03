@@ -566,3 +566,5 @@ test can't reach `bc.local` → **"Rollback si echec"** restores the previous re
   runner) runs for pull requests, and the CD only runs after a push to main. Keep the repo **private** anyway.
   On a public repo, a malicious workflow change could otherwise run on your machine.
 * **Manual redeploy**: Actions › CD › *Run workflow*. This deploys the latest commit of main **without** waiting for the CI.
+
+<!-- demo C -->

@@ -220,7 +220,7 @@ def health():
 @app.get("/ready")
 def ready():
     checks = {"models_loaded": state["models_loaded"], "redis": redis_ok()}
-    ok = False  # DEMO B : bug volontaire -> l'API n'est jamais prete (a annuler avec git revert)
+    ok = all(checks.values())
     if not ok:
         log.warning("Pas pret : %s", checks)
     return JSONResponse(status_code=200 if ok else 503,

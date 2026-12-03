@@ -568,3 +568,4 @@ test can't reach `bc.local` → **"Rollback si echec"** restores the previous re
 * **Manual redeploy**: Actions › CD › *Run workflow*. This deploys the latest commit of main **without** waiting for the CI.
 
 <!-- demo C -->
+<!-- demo C bis -->

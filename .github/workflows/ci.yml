@@ -42,6 +42,8 @@ jobs:
       - name: Demarrer un Minikube jetable
         uses: medyagh/setup-minikube@latest
         with:
+          driver: docker
+          container-runtime: docker   # sinon containerd par defaut -> "docker-env" ne sait pas construire
           cpus: 2
           memory: 4g
 

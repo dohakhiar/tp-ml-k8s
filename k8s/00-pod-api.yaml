@@ -1,0 +1,18 @@
+# Etape 1 - Un Pod seul (genere par :
+#   kubectl run bc-api-pod --image=bc-api:1.0 --image-pull-policy=IfNotPresent --port=8000 --dry-run=client -o yaml)
+# Volontairement fragile : aucune config, aucun Secret, pas recree s'il est supprime.
+# A supprimer apres l'etape : kubectl delete pod bc-api-pod
+apiVersion: v1
+kind: Pod
+metadata:
+  name: bc-api-pod
+  labels:
+    run: bc-api-pod
+spec:
+  containers:
+  - name: bc-api-pod
+    image: bc-api:1.0
+    imagePullPolicy: IfNotPresent
+    ports:
+    - containerPort: 8000
+  restartPolicy: Always

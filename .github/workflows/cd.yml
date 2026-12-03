@@ -1,0 +1,112 @@
+# CD : quand la CI de la branche main est VERTE, on deploie la nouvelle API sur le Minikube du PC du TP.
+# Runner AUTO-HEBERGE : Minikube tourne sur le PC, un runner du cloud GitHub ne peut pas le joindre.
+# Le runner doit tourner sous VOTRE compte Windows (run.cmd), avec Docker Desktop, minikube, kubectl,
+# PowerShell 7 (pwsh) et "minikube tunnel" lance dans un terminal administrateur (pour http://bc.local).
+name: CD
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:          # redeployer a la main le dernier commit de main
+
+permissions:
+  contents: read
+
+concurrency:                  # un seul deploiement a la fois sur le cluster
+  group: cd-minikube
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # seulement si la CI a reussi, et seulement pour un push (pas une pull request)
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: [self-hosted, Windows]
+    timeout-minutes: 20
+    env:
+      # le commit teste par la CI (github.sha, lui, designerait le dernier commit de main)
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SHA }}
+
+      - name: Etat avant deploiement
+        id: before
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          kubectl config current-context
+          $rev = kubectl get deployment bc-api -o jsonpath="{.metadata.annotations.deployment\.kubernetes\.io/revision}"
+          "Revision actuelle de bc-api : $rev"
+          "revision=$rev" >> $env:GITHUB_OUTPUT
+
+      - name: Construire et charger l'image de l'API
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $short = $env:SHA.Substring(0, 7)
+          # tag = id du commit (version unique) ; APP_VERSION = id court, visible dans /api/info
+          docker build -t "bc-api:$env:SHA" --build-arg "APP_VERSION=$short" app/api
+          minikube image load "bc-api:$env:SHA"
+
+      - name: Rolling update
+        id: update
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $short = $env:SHA.Substring(0, 7)
+          # le conteneur s'appelle "api" (renomme dans 06-api.yaml), pas "bc-api"
+          kubectl set image deployment/bc-api "api=bc-api:$env:SHA"
+          kubectl annotate deployment/bc-api --overwrite "kubernetes.io/change-cause=CD : bc-api:$short (commit $short)"
+          kubectl rollout status deployment/bc-api --timeout=180s
+
+      - name: Test de fumee via l'Ingress
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $short = $env:SHA.Substring(0, 7)
+          $base = "http://bc.local"
+          # 1. la nouvelle version est-elle servie par l'Ingress ?
+          $ok = $false
+          for ($i = 1; $i -le 10 -and -not $ok; $i++) {
+            try {
+              $r = Invoke-RestMethod "$base/api/info" -TimeoutSec 5
+              "essai ${i} : app_version=$($r.app_version) model_version=$($r.model_version) pod=$($r.pod)"
+              $ok = ($r.app_version -eq $short) -and $r.models_loaded
+            } catch { "essai ${i} : $($_.Exception.Message)" }
+            if (-not $ok) { Start-Sleep -Seconds 3 }
+          }
+          if (-not $ok) { throw "$base/api/info ne sert pas la version $short (minikube tunnel lance ?)" }
+          # 2. une vraie prediction (cle lue dans le Secret du cluster)
+          $b64 = kubectl get secret api-secret -o jsonpath="{.data.API_KEY}"
+          $key = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64))
+          $ex = Invoke-RestMethod "$base/api/examples"
+          $body = @{ features = $ex.malin } | ConvertTo-Json -Depth 5
+          $p = Invoke-RestMethod -Method Post "$base/api/predict/classification" `
+                 -Headers @{ "X-API-Key" = $key } -ContentType "application/json" -Body $body
+          "classification exemple malin : $($p.prediction) (p=$($p.proba_malin), pod=$($p.pod))"
+          if ($p.prediction -ne "maligne") { throw "prediction incorrecte : $($p.prediction)" }
+
+      - name: Rollback si echec
+        # uniquement si le rolling update a vraiment commence (sinon on reviendrait trop loin en arriere)
+        if: failure() && steps.update.outcome != 'skipped'
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $before = "${{ steps.before.outputs.revision }}"
+          $now = kubectl get deployment bc-api -o jsonpath="{.metadata.annotations.deployment\.kubernetes\.io/revision}"
+          if ($before -and $now -ne $before) {
+            "Retour a la revision $before (revision actuelle : $now)"
+            kubectl rollout undo deployment/bc-api --to-revision=$before
+            kubectl rollout status deployment/bc-api --timeout=180s
+          } else {
+            "Le Deployment n'a pas change (revision $now) : rien a annuler"
+          }
+
+      - name: Historique
+        if: always()
+        run: |
+          kubectl rollout history deployment/bc-api
+          kubectl get rs -l app=bc-api

@@ -1,0 +1,92 @@
+# CI : a chaque push et chaque pull request, on monte un Minikube JETABLE sur un runner GitHub,
+# on y construit les 3 images, on deploie toute la stack dans l'ordre du TP et on la teste.
+# Si un seul test echoue, la CI est rouge -> cd.yml ne deploie rien sur le PC du TP.
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:          # bouton "Run workflow" dans l'onglet Actions
+
+permissions:
+  contents: read
+
+concurrency:                  # un nouveau push sur la meme branche annule la CI precedente
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Secrets GitHub (Settings > Secrets and variables > Actions) : remplacent 01-secrets.yaml (Q5)
+      MINIO_ACCESS_KEY: ${{ secrets.MINIO_ACCESS_KEY }}
+      MINIO_SECRET_KEY: ${{ secrets.MINIO_SECRET_KEY }}
+      API_KEY: ${{ secrets.API_KEY }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Verifier que les secrets GitHub existent
+        run: |
+          for v in MINIO_ACCESS_KEY MINIO_SECRET_KEY API_KEY; do
+            if [ -z "${!v}" ]; then
+              echo "::error::Secret GitHub $v manquant (Settings > Secrets and variables > Actions)"
+              exit 1
+            fi
+          done
+
+      - name: Verifier la syntaxe du code Python
+        run: python3 -m py_compile app/trainer/train.py app/api/main.py app/front/app.py
+
+      - name: Demarrer un Minikube jetable
+        uses: medyagh/setup-minikube@latest
+        with:
+          cpus: 2
+          memory: 4g
+
+      - name: Construire les images dans Minikube
+        run: |
+          # docker-env : le docker du runner parle au Docker DE Minikube -> pas besoin de "image load"
+          eval "$(minikube docker-env)"
+          docker build -t bc-trainer:1.0 app/trainer
+          docker build -t bc-api:1.0 --build-arg APP_VERSION=1.0 app/api
+          docker build -t bc-front:1.0 app/front
+          docker images | grep bc-
+
+      - name: Creer les Secrets depuis GitHub
+        run: |
+          kubectl create secret generic minio-secret \
+            --from-literal=MINIO_ACCESS_KEY="$MINIO_ACCESS_KEY" \
+            --from-literal=MINIO_SECRET_KEY="$MINIO_SECRET_KEY"
+          kubectl create secret generic api-secret \
+            --from-literal=API_KEY="$API_KEY"
+
+      - name: Deployer la stack (ordre du TP)
+        run: |
+          kubectl apply -f k8s/02-configmaps.yaml -f k8s/03-minio.yaml
+          kubectl rollout status deployment/minio --timeout=180s
+          kubectl apply -f k8s/04-train-job-v1.yaml
+          kubectl wait --for=condition=complete job/bc-train-v1 --timeout=600s
+          kubectl logs job/bc-train-v1
+          kubectl apply -f k8s/05-redis.yaml -f k8s/06-api.yaml
+          kubectl apply -f k8s/07-front.yaml
+          kubectl rollout status deployment/redis --timeout=180s
+          kubectl rollout status deployment/bc-api --timeout=300s
+          kubectl rollout status deployment/bc-front --timeout=300s
+          kubectl get deploy,svc,jobs,pods -o wide
+
+      - name: Test de fumee (API dans le cluster)
+        run: |
+          kubectl port-forward svc/bc-api 8000:8000 > /tmp/port-forward.log 2>&1 &
+          for _ in $(seq 1 15); do curl -fs http://localhost:8000/health >/dev/null && break; sleep 1; done
+          bash scripts/smoke-test.sh http://localhost:8000 v1
+
+      - name: Diagnostic en cas d'echec
+        if: failure()
+        run: |
+          kubectl get all,cm,ingress -o wide || true
+          kubectl describe pods || true
+          kubectl logs job/bc-train-v1 --tail=50 || true
+          kubectl logs deployment/bc-api --tail=100 || true
+          kubectl get events --sort-by=.lastTimestamp | tail -40 || true

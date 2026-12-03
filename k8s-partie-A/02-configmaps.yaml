@@ -1,0 +1,24 @@
+# ml-config  : variables d'environnement (injectees par envFrom / configMapKeyRef)
+# model-config : un FICHIER, genere par
+#   kubectl create configmap model-config --from-file=config/model-config.yaml --dry-run=client -o yaml
+# Les valeurs d'un ConfigMap sont TOUJOURS des chaines : "6379", "60" entre guillemets.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ml-config
+data:
+  MINIO_ENDPOINT: "minio:9000"
+  MINIO_BUCKET: "models"
+  REDIS_HOST: "base"
+  REDIS_PORT: "6379"
+  CACHE_TTL: "60"
+  LOG_LEVEL: "INFO"          # partie B : passer a DEBUG, puis revenir a INFO
+  APP_TITLE: "Aide au diagnostic - Breast Cancer"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: model-config
+data:
+  model-config.yaml: |
+    threshold_malin: 0.5

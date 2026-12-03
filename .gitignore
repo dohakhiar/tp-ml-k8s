@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+# Les Secrets ne vont JAMAIS dans Git (Q5). La CI les recree depuis les secrets GitHub.
+# (Pour le rendu du TP, joignez quand meme 01-secrets.yaml dans le zip du dossier k8s/.)
+01-secrets.yaml
+# Brouillon du compte rendu (contient les mots de passe et vos reponses) : reste sur votre PC
+docs/COMPTE_RENDU.md

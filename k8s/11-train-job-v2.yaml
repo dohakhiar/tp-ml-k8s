@@ -1,0 +1,38 @@
+# Copie de 04-train-job-v1.yaml : Job bc-train-v2, MODEL_VERSION=v2, ALGO=forest (RandomForest)
+# Un Job s'execute jusqu'au bout puis s'arrete. Son template est immuable :
+# pour reentrainer -> kubectl delete job bc-train-v2 puis kubectl apply.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: bc-train-v2
+  labels:
+    app: bc-train
+spec:
+  backoffLimit: 4               # au plus 4 nouvelles tentatives en cas d'echec
+  template:
+    metadata:
+      labels:
+        app: bc-train
+    spec:
+      restartPolicy: Never      # Never ou OnFailure ; Always est interdit dans un Job
+      containers:
+      - name: bc-train-v2
+        image: bc-trainer:1.0
+        imagePullPolicy: IfNotPresent
+        envFrom:
+        - configMapRef:
+            name: ml-config
+        - secretRef:
+            name: minio-secret
+        env:
+        - name: MODEL_VERSION
+          value: "v2"
+        - name: ALGO
+          value: "forest"
+        resources:
+          requests:
+            cpu: 250m
+            memory: 256Mi
+          limits:
+            cpu: "1"
+            memory: 1Gi

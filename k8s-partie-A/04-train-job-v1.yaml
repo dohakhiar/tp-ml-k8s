@@ -1,0 +1,38 @@
+# Squelette : kubectl create job bc-train-v1 --image=bc-trainer:1.0 --dry-run=client -o yaml
+# Un Job s'execute jusqu'au bout puis s'arrete. Son template est immuable :
+# pour reentrainer -> kubectl delete job bc-train-v1 puis kubectl apply.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: bc-train-v1
+  labels:
+    app: bc-train
+spec:
+  backoffLimit: 4               # au plus 4 nouvelles tentatives en cas d'echec
+  template:
+    metadata:
+      labels:
+        app: bc-train
+    spec:
+      restartPolicy: Never      # Never ou OnFailure ; Always est interdit dans un Job
+      containers:
+      - name: bc-train-v1
+        image: bc-trainer:1.0
+        imagePullPolicy: IfNotPresent
+        envFrom:
+        - configMapRef:
+            name: ml-config
+        - secretRef:
+            name: minio-secret
+        env:
+        - name: MODEL_VERSION
+          value: "v1"
+        - name: ALGO
+          value: "linear"
+        resources:
+          requests:
+            cpu: 250m
+            memory: 256Mi
+          limits:
+            cpu: "1"
+            memory: 1Gi

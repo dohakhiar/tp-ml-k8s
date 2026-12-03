@@ -1,0 +1,5 @@
+streamlit==1.40.1
+requests==2.32.3
+pandas==2.2.3
+numpy==1.26.4
+pyarrow==18.0.0

@@ -1,0 +1,67 @@
+# MinIO : stockage objet compatible S3 (bucket "models").
+# Squelettes :
+#   kubectl create deployment minio --image=cgr.dev/chainguard/minio:latest --port=9000 --dry-run=client -o yaml
+#   kubectl create service clusterip minio --tcp=9000:9000 --tcp=9001:9001 --dry-run=client -o yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: minio
+  labels:
+    app: minio
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate              # jamais 2 MinIO en meme temps sur le meme /data
+  selector:
+    matchLabels:
+      app: minio
+  template:
+    metadata:
+      labels:
+        app: minio
+    spec:
+      containers:
+      - name: minio
+        image: cgr.dev/chainguard/minio:latest
+        args: ["server", "/data", "--console-address", ":9001"]
+        env:
+        # Renommage : nom attendu par l'image  <-  cle choisie dans le Secret
+        - name: MINIO_ROOT_USER
+          valueFrom:
+            secretKeyRef:
+              name: minio-secret
+              key: MINIO_ACCESS_KEY
+        - name: MINIO_ROOT_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: minio-secret
+              key: MINIO_SECRET_KEY
+        ports:
+        - name: s3
+          containerPort: 9000
+        - name: console
+          containerPort: 9001
+        volumeMounts:
+        - name: data
+          mountPath: /data
+      volumes:
+      - name: data
+        emptyDir: {}            # ephemere : les modeles disparaissent avec le Pod (Q8)
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: minio
+  labels:
+    app: minio
+spec:
+  type: ClusterIP
+  selector:
+    app: minio
+  ports:
+  - name: s3
+    port: 9000
+    targetPort: 9000
+  - name: console
+    port: 9001
+    targetPort: 9001

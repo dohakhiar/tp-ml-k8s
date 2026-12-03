@@ -1,0 +1,10 @@
+# scikit-learn DOIT etre la meme version que dans le trainer (format joblib)
+scikit-learn==1.5.2
+numpy==1.26.4
+pandas==2.2.3
+joblib==1.4.2
+minio==7.2.10
+redis==5.2.0
+pyyaml==6.0.2
+fastapi==0.115.5
+uvicorn==0.32.1

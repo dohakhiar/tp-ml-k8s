@@ -1,0 +1,23 @@
+# Genere par : kubectl autoscale deployment bc-api --cpu-percent=50 --min=2 --max=6 --dry-run=client -o yaml
+# (selon la version de kubectl, la sortie est en autoscaling/v1 avec targetCPUUtilizationPercentage: 50 ;
+#  les deux formes sont equivalentes.)
+# Le pourcentage est calcule par rapport aux REQUESTS (100m) : cible = 50m de CPU moyen par Pod.
+# Necessite l'addon metrics-server.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: bc-api
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: bc-api
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 50

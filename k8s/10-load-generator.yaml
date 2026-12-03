@@ -1,0 +1,32 @@
+# Generateur de charge pour observer le HPA (kubectl get hpa bc-api -w).
+# Demarrer : kubectl apply -f k8s/10-load-generator.yaml
+# Arreter  : kubectl delete -f k8s/10-load-generator.yaml   (le HPA redescend apres ~5 min)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bc-load
+  labels:
+    app: bc-load
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: bc-load
+  template:
+    metadata:
+      labels:
+        app: bc-load
+    spec:
+      containers:
+      - name: load
+        image: busybox:1.36
+        command: ["/bin/sh", "-c"]
+        args:
+        - while true; do wget -q -O /dev/null http://bc-api:8000/api/info; done
+        resources:
+          requests:
+            cpu: 10m
+            memory: 16Mi
+          limits:
+            cpu: 200m
+            memory: 32Mi
